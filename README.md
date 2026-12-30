@@ -40,7 +40,6 @@ Endpoints legacy eliminados: `api/notion.js`, `api/process-voice.js`, `api/cron-
 | `/gasto` | Registrar gasto fiscal. |
 | `/detalle` | Idea de detalle para Yulian. |
 | `T/` | Registrar tensión (`T/ Oscar 126/86`). |
-| Salto de cuerda | Lenguaje natural → `DB_Workout_Tracker`. |
 
 ## Variables de entorno
 
@@ -49,14 +48,14 @@ Configura estas variables en Vercel (o `.env.local` con `vercel dev`). Referenci
 | Variable | Descripción |
 |----------|-------------|
 | `TELEGRAM_BOT_TOKEN` | Token del bot (`BotFather`). |
-| `MY_TELEGRAM_CHAT_ID` | Chat destino de crons / alertas. |
+| `MY_TELEGRAM_CHAT_ID` | Chat destino de crons / alertas. `/api/cron-aseo` usa `MY_TELEGRAM_CHAT_ID \|\| TELEGRAM_CHAT_ID`. |
 | `CRON_SECRET` | Secreto Bearer que Vercel envía a los crons. |
 | `NOTION_TOKEN` | Token de la integración Notion. |
 | `NOTION_DATABASE_ID` | Base de tareas. |
 | `NOTION_MINUTAS_ID` | Base de minutas para `/syncminutas`. |
 | `GEMINI_API_KEY` | Google AI (Gemini). |
 | `NOTION_DB_TENSION_ID` | Base `DB_Tension`. |
-| `NOTION_WORKOUT_DB_ID` | Base `DB_Workout_Tracker`. |
+| `TELEGRAM_CHAT_ID` | Fallback del chat destino de crons si falta `MY_TELEGRAM_CHAT_ID`. |
 
 ## Cron schedules (UTC → Bogotá UTC−5)
 
@@ -67,8 +66,8 @@ Definidos en `vercel.json`. Todos requieren `Authorization: Bearer <CRON_SECRET>
 | `/api/cron-summary` | `20 12`, `30 15`, `30 18`, `30 21` | 07:20, 10:30, 13:30, 16:30 |
 | `/api/cron-daily-close` | `30 0 * * *` | 19:30 |
 | `/api/cron-weekly` | `0 0 * * 1` | domingo 19:00 |
-| `/api/cron-habitos` | `50 10`, `0 19`, `0 0` | 05:50, 14:00, 19:00 |
-| `/api/cron-aseo` | `30 15`, `30 20` (lun–vie) | 10:30, 15:30 |
+| `/api/cron-habitos` | `0 11,17,22 * * *` | 06:00, 12:00, 17:00 |
+| `/api/cron-aseo` | `30 15,20 * * 1-5` (lun–vie) | 10:30, 15:30 |
 | `/api/cron-detalle` | `0 21 * * 4` | jueves 16:00 |
 
 ---

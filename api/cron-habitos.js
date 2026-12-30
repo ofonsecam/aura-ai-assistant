@@ -1,7 +1,7 @@
 /**
  * Recordatorios proactivos de hábitos pendientes (Vercel Cron).
- * Schedules UTC en vercel.json: `50 10`, `0 19`, `0 0` * * *
- * → Bogotá (UTC−5): 05:50, 14:00, 19:00.
+ * Schedule UTC en vercel.json: `0 11,17,22 * * *`
+ * → Bogotá (UTC−5): 06:00, 12:00 y 17:00.
  * Silencio total si no hay hábitos pendientes.
  */
 const { getPendingHabitsForToday } = require("../lib/notionTaskPage");

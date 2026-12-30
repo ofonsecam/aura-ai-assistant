@@ -20,6 +20,16 @@ const DAY_PREFIX_BY_GETDAY = Object.freeze({
     6: "[SAB]",
 });
 
+const WEEKDAY_SHORT_TO_GETDAY = Object.freeze({
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+});
+
 const DIARIO_PREFIX = "[DIARIO]";
 
 let cleaningCheckboxSchemaCache = { names: null, fetchedAt: 0 };
@@ -41,14 +51,33 @@ function notionHeadersOrThrow() {
     };
 }
 
-function getBogotaNowParts() {
-    const now = new Date(new Date().toLocaleString("en-US", { timeZone: BOGOTA_TZ }));
-    const pad = (n) => String(n).padStart(2, "0");
+/**
+ * Reloj de pared en America/Bogota. No usa `toLocaleString` + `new Date()`,
+ * que interpreta la hora local del servidor y puede devolver el día equivocado en UTC.
+ * @param {Date} [instant]
+ */
+function getBogotaNowParts(instant = new Date()) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: BOGOTA_TZ,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short",
+    }).formatToParts(instant);
+    const map = {};
+    for (const part of parts) {
+        if (part.type !== "literal") map[part.type] = part.value;
+    }
+    const year = String(map.year || "");
+    const month = String(map.month || "").padStart(2, "0");
+    const day = String(map.day || "").padStart(2, "0");
+    const weekday = WEEKDAY_SHORT_TO_GETDAY[map.weekday];
+    const dayIndex = Number.isInteger(weekday) ? weekday : 1;
     return {
-        now,
-        dayTitle: `${now.getFullYear()} ${pad(now.getMonth() + 1)} ${pad(now.getDate())}`,
-        dateIso: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
-        dayPrefix: DAY_PREFIX_BY_GETDAY[now.getDay()] || "[LUN]",
+        dayTitle: `${year} ${month} ${day}`,
+        dateIso: `${year}-${month}-${day}`,
+        dayPrefix: DAY_PREFIX_BY_GETDAY[dayIndex] || "[LUN]",
+        weekday: dayIndex,
     };
 }
 
@@ -127,6 +156,44 @@ async function fetchCleaningDatabaseCheckboxPropertyNames() {
     return { ok: true, names: sorted };
 }
 
+async function notionErrorDetail(res) {
+    let detail = String(res.status);
+    try {
+        const errBody = await res.json();
+        if (errBody?.message) detail = `${res.status}: ${errBody.message}`;
+    } catch (_) {
+        /* ignore */
+    }
+    return detail;
+}
+
+/**
+ * Si la fila existe por título pero no tiene Fecha, la rellena.
+ * @param {string} pageId
+ * @param {object} page
+ * @param {string} dateIso
+ * @param {Record<string, string>} headers
+ */
+async function ensureCleaningPageFecha(pageId, page, dateIso, headers) {
+    const current = page?.properties?.[DATE_PROPERTY]?.date?.start;
+    if (current) return;
+    const patchRes = await fetch(`https://api.notion.com/v1/pages/${pageId}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+            properties: { [DATE_PROPERTY]: { date: { start: dateIso } } },
+        }),
+    });
+    if (!patchRes.ok) {
+        const detail = await notionErrorDetail(patchRes);
+        console.log("[cleaning] no se pudo asegurar Fecha en la página del día", {
+            pageId,
+            dateIso,
+            detail,
+        });
+    }
+}
+
 /**
  * Busca o crea la fila del día en la base de aseo.
  * @returns {Promise<{ ok: true, page_id: string }>}
@@ -150,21 +217,17 @@ async function ensureDailyCleaningPage() {
             filter: { property: DATE_PROPERTY, date: { equals: dateIso } },
         }),
     });
-    if (!queryByDate.ok) {
-        let detail = String(queryByDate.status);
-        try {
-            const errBody = await queryByDate.json();
-            if (errBody?.message) detail = `${queryByDate.status}: ${errBody.message}`;
-        } catch (_) {
-            /* ignore */
+    let existing;
+    if (queryByDate.ok) {
+        const dateData = await queryByDate.json();
+        if (dateData.object === "error" && dateData.message) {
+            throw new Error(`❌ ${dateData.message}`);
         }
-        throw new Error(`❌ Error consultando base de aseo (${detail}).`);
+        existing = dateData.results?.[0];
+    } else {
+        const detail = await notionErrorDetail(queryByDate);
+        console.log("[cleaning] query por Fecha falló; se intenta por título", { dateIso, detail });
     }
-    const dateData = await queryByDate.json();
-    if (dateData.object === "error" && dateData.message) {
-        throw new Error(`❌ ${dateData.message}`);
-    }
-    let existing = dateData.results?.[0];
 
     if (!existing?.id) {
         const queryByTitle = await fetch(`https://api.notion.com/v1/databases/${cleaningDbId}/query`, {
@@ -177,10 +240,14 @@ async function ensureDailyCleaningPage() {
         if (queryByTitle.ok) {
             const titleData = await queryByTitle.json();
             existing = titleData.results?.[0];
+        } else if (!queryByDate.ok) {
+            const detail = await notionErrorDetail(queryByTitle);
+            throw new Error(`❌ Error consultando base de aseo (${detail}).`);
         }
     }
 
     if (existing?.id) {
+        await ensureCleaningPageFecha(existing.id, existing, dateIso, headers);
         return { ok: true, page_id: existing.id };
     }
 
@@ -206,13 +273,7 @@ async function ensureDailyCleaningPage() {
         }),
     });
     if (!createRes.ok) {
-        let detail = String(createRes.status);
-        try {
-            const errBody = await createRes.json();
-            if (errBody?.message) detail = `${createRes.status}: ${errBody.message}`;
-        } catch (_) {
-            /* ignore */
-        }
+        const detail = await notionErrorDetail(createRes);
         throw new Error(`❌ Error creando página diaria de aseo (${detail}).`);
     }
     const data = await createRes.json();
@@ -235,13 +296,7 @@ async function getCleaningPageCheckboxStates(pageId, propertyNames) {
         headers: notionHeadersOrThrow(),
     });
     if (!res.ok) {
-        let detail = String(res.status);
-        try {
-            const errBody = await res.json();
-            if (errBody?.message) detail = `${res.status}: ${errBody.message}`;
-        } catch (_) {
-            /* ignore */
-        }
+        const detail = await notionErrorDetail(res);
         return { ok: false, message: `❌ No se pudo leer la página de aseo (${detail}).` };
     }
     const page = await res.json();
@@ -265,7 +320,7 @@ async function getPendingCleaningForToday() {
         const schema = await fetchCleaningDatabaseCheckboxPropertyNames();
         if (!schema.ok) return schema;
 
-        const { dayPrefix } = getBogotaNowParts();
+        const { dayPrefix, dateIso } = getBogotaNowParts();
         const sortedFilteredNames = filterCleaningCheckboxNamesForDay(schema.names, dayPrefix);
         const statesResult = await getCleaningPageCheckboxStates(daily.page_id, sortedFilteredNames);
         if (!statesResult.ok) return statesResult;
@@ -276,6 +331,14 @@ async function getPendingCleaningForToday() {
                 propertyKey,
                 name: cleaningDisplayName(propertyKey),
             }));
+
+        console.log("[cleaning] pendientes del día", {
+            dateIso,
+            dayPrefix,
+            pageId: daily.page_id,
+            filteredCount: sortedFilteredNames.length,
+            pendingCount: pending.length,
+        });
 
         return {
             ok: true,
@@ -324,13 +387,7 @@ async function markCleaningCheckboxDone(propertyKey, pageId) {
         body: JSON.stringify({ properties: { [key]: { checkbox: true } } }),
     });
     if (!patchRes.ok) {
-        let detail = String(patchRes.status);
-        try {
-            const errBody = await patchRes.json();
-            if (errBody?.message) detail = `${patchRes.status}: ${errBody.message}`;
-        } catch (_) {
-            /* ignore */
-        }
+        const detail = await notionErrorDetail(patchRes);
         return { ok: false, message: `❌ No se pudo marcar el aseo "${key}" (${detail}).` };
     }
     return { ok: true, resolvedName: cleaningDisplayName(key) };

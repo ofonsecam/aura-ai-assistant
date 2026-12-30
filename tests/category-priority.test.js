@@ -247,9 +247,8 @@ test("helpMessage reporta v3.1.1", () => {
     assert.match(webhook.helpMessage, /his tension/i);
     assert.match(webhook.helpMessage, /Organizaci[oó]n y Tipo/i);
     assert.match(webhook.helpMessage, /\/detalle/);
-    assert.match(webhook.helpMessage, /DB_Workout_Tracker/);
-    assert.match(webhook.helpMessage, /s1d1/);
-    assert.match(webhook.helpMessage, /nuevo en v3\.1\.0/);
+    assert.doesNotMatch(webhook.helpMessage, /DB_Workout_Tracker/);
+    assert.doesNotMatch(webhook.helpMessage, /Salto de cuerda/);
     assert.match(webhook.helpMessage, /\/aseo/);
     assert.match(webhook.helpMessage, /\/movilidad/);
     assert.doesNotMatch(webhook.helpMessage, /\/syncaseo/);

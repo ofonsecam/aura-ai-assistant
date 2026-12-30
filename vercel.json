@@ -6,11 +6,8 @@
     { "path": "/api/cron-summary", "schedule": "30 21 * * *" },
     { "path": "/api/cron-daily-close", "schedule": "30 0 * * *" },
     { "path": "/api/cron-weekly", "schedule": "0 0 * * 1" },
-    { "path": "/api/cron-habitos", "schedule": "50 10 * * *" },
-    { "path": "/api/cron-habitos", "schedule": "0 19 * * *" },
-    { "path": "/api/cron-habitos", "schedule": "0 0 * * *" },
-    { "path": "/api/cron-aseo", "schedule": "30 15 * * 1-5" },
-    { "path": "/api/cron-aseo", "schedule": "30 20 * * 1-5" },
+    { "path": "/api/cron-habitos", "schedule": "0 11,17,22 * * *" },
+    { "path": "/api/cron-aseo", "schedule": "30 15,20 * * 1-5" },
     { "path": "/api/cron-detalle", "schedule": "0 21 * * 4" }
   ],
   "functions": {
