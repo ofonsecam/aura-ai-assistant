@@ -129,6 +129,77 @@ test("generarIdeaDetalle exige API key y rechaza respuestas vacías", async () =
     }
 });
 
+test("analyzeTelegramVoiceNote envía audio ogg en Base64 y normaliza el JSON", async () => {
+    const previousKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "test-key";
+    const base64Audio = Buffer.from("ogg-bytes").toString("base64");
+    const nowBogotaIso = "2026-12-30T06:55:00-05:00";
+    const { seen, analyzeTelegramVoiceNote, INVOICE_MODEL } = loadGeminiService(async (parts) => {
+        seen.parts = parts;
+        return {
+            response: {
+                text: () =>
+                    JSON.stringify({
+                        intent: "TASK",
+                        transcript: "comprar pan mañana",
+                        title: "Comprar pan",
+                        area: "personal",
+                        date: "2026-12-31",
+                        startTime: "9:05",
+                        durationMinutes: 45,
+                    }),
+            },
+        };
+    });
+
+    try {
+        const result = await analyzeTelegramVoiceNote({
+            base64Audio,
+            mimeType: "audio/ogg",
+            nowBogotaIso,
+        });
+        assert.equal(seen.modelParams.model, INVOICE_MODEL);
+        assert.equal(seen.modelParams.generationConfig.responseMimeType, "application/json");
+        assert.equal(seen.requestOptions.apiVersion, "v1");
+        assert.match(seen.parts[0], /2026-12-30T06:55:00-05:00/);
+        assert.match(seen.parts[0], /Matrimonio/);
+        assert.equal(seen.parts[1].inlineData.mimeType, "audio/ogg");
+        assert.equal(seen.parts[1].inlineData.data, base64Audio);
+        assert.deepEqual(result, {
+            intent: "task",
+            transcript: "comprar pan mañana",
+            title: "Comprar pan",
+            area: "Personales",
+            date: "2026-12-31",
+            startTime: "09:05",
+            durationMinutes: 45,
+        });
+    } finally {
+        if (previousKey == null) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = previousKey;
+    }
+});
+
+test("analyzeTelegramVoiceNote usa Personales e inbox cuando Gemini devuelve datos flojos", async () => {
+    process.env.GEMINI_API_KEY = "test-key";
+    const { analyzeTelegramVoiceNote } = loadGeminiService(async () => ({
+        response: {
+            text: () =>
+                '{"intent":"??","transcript":"una idea suelta","title":"","area":"Finanzas","date":"mañana","startTime":"25:99","durationMinutes":0}',
+        },
+    }));
+    const result = await analyzeTelegramVoiceNote({
+        base64Audio: "Zm9v",
+        nowBogotaIso: "2026-12-30T06:55:00-05:00",
+    });
+    assert.equal(result.intent, "inbox");
+    assert.equal(result.area, "Personales");
+    assert.equal(result.title, "una idea suelta");
+    assert.equal(result.date, null);
+    assert.equal(result.startTime, null);
+    assert.equal(result.durationMinutes, 30);
+});
+
 test("extractInvoiceData exige API key y un buffer", async () => {
     const previousKey = process.env.GEMINI_API_KEY;
     delete process.env.GEMINI_API_KEY;

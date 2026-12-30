@@ -9,6 +9,7 @@ Ecosistema de automatización proactiva con Telegram Bot API y Notion API sobre 
 ## Features
 
 - **Hybrid Routing** — Comandos slash, prefijos (`Área/`, `T/`, `meeting/`) y flujos de voz/texto vía Telegram.
+- **Notas de voz** — `message.voice` se transcribe y clasifica en memoria con Gemini 2.5 Flash (tarea, Calendar o inbox).
 - **Fuzzy Search** — Búsqueda tolerante al marcar o filtrar tareas.
 - **Overdue Alerts** — Avisos de vencidas en los resúmenes programados.
 - **Cron Jobs** — Recordatorios y reportes en Vercel (autenticados con `CRON_SECRET`).
@@ -40,6 +41,7 @@ Endpoints legacy eliminados: `api/notion.js`, `api/process-voice.js`, `api/cron-
 | `/gasto` | Registrar gasto fiscal. |
 | `/detalle` | Idea de detalle para Yulian. |
 | `T/` | Registrar tensión (`T/ Oscar 126/86`). |
+| Nota de voz | Audio de Telegram → tarea, reunión o inbox. |
 
 ## Variables de entorno
 

@@ -251,5 +251,6 @@ test("helpMessage reporta v3.1.1", () => {
     assert.doesNotMatch(webhook.helpMessage, /Salto de cuerda/);
     assert.match(webhook.helpMessage, /\/aseo/);
     assert.match(webhook.helpMessage, /\/movilidad/);
+    assert.match(webhook.helpMessage, /Notas de voz/);
     assert.doesNotMatch(webhook.helpMessage, /\/syncaseo/);
 });

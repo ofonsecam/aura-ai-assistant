@@ -31,7 +31,10 @@ const {
     buildUnconfiguredReminder,
     escapeTelegramMarkdown,
 } = require("../lib/categoryPriority");
-const { tryHandleMeetingSlashCommand } = require("../lib/googleCalendarMeeting");
+const {
+    tryHandleMeetingSlashCommand,
+    createGoogleCalendarMeetingEvent,
+} = require("../lib/googleCalendarMeeting");
 const {
     HABIT_CALLBACK_PREFIX,
     decodeHabitIndexCallback,
@@ -54,7 +57,7 @@ const {
     formatMobilityRoutineMessage,
 } = require("../src/modules/mobility/mobilityNotion");
 const { tryHandleGastoMessage, LEGACY_DOLLAR_DEPRECATED_MSG } = require("../lib/expenseFilter");
-const { generarIdeaDetalle } = require("../lib/geminiService");
+const { generarIdeaDetalle, analyzeTelegramVoiceNote } = require("../lib/geminiService");
 
 function getBogotaReferenceTimeMmDdYy() {
     const ref = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Bogota" }));
@@ -125,6 +128,10 @@ Iglesia/ tarea → Área Iglesia. Palabras (entrevista, primaria, templo…) rel
 
 meeting/ MM DD YYYY HH:MM [DURACION] TITULO → Crea evento. 
 Ej: meeting/ 05 30 2026 14:30 1.5 Entrevista con ***
+
+🎙️ Notas de voz
+
+Envía un audio y Aura lo clasifica como tarea, reunión o nota de inbox.
 
 💰 Finanzas · Control Fiscal DIAN
 
@@ -1216,6 +1223,175 @@ async function handleInlineSlashPrefix(token, chatId, text) {
     return true;
 }
 
+const TELEGRAM_VOICE_MAX_BYTES = 20 * 1024 * 1024;
+const TELEGRAM_VOICE_MAX_DURATION_SEC = 90;
+const TELEGRAM_VOICE_GUARD_MAX_BYTES = 1500000;
+const TELEGRAM_VOICE_TOO_LONG_MSG =
+    "⚠️ Envía un audio de máximo 90 segundos. Esta nota de voz es demasiado larga o pesada.";
+
+function getNowBogotaIso() {
+    const local = new Date()
+        .toLocaleString("sv-SE", { timeZone: "America/Bogota" })
+        .replace(" ", "T");
+    return `${local}-05:00`;
+}
+
+/**
+ * Descarga la nota de voz a memoria (Base64). Telegram limita getFile a 20 MB.
+ * @param {string} token
+ * @param {string} fileId
+ * @returns {Promise<string>}
+ */
+async function downloadTelegramVoiceBase64(token, fileId) {
+    const metaRes = await fetch(
+        `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`
+    );
+    const meta = await metaRes.json().catch(() => ({}));
+    const filePath = meta?.result?.file_path;
+    if (!filePath) {
+        throw new Error("Telegram no devolvió file_path para la nota de voz.");
+    }
+    const fileRes = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
+    if (!fileRes.ok) {
+        throw new Error(`No pude descargar la nota de voz (${fileRes.status}).`);
+    }
+    const buffer = Buffer.from(await fileRes.arrayBuffer());
+    if (!buffer.length) {
+        throw new Error("La nota de voz llegó vacía.");
+    }
+    return buffer.toString("base64");
+}
+
+function parseVoiceCalendarParts(dateYmd, startTime) {
+    const dateMatch = String(dateYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const timeMatch = String(startTime || "").match(/^(\d{2}):(\d{2})$/);
+    if (!dateMatch || !timeMatch) return null;
+    return {
+        year: Number(dateMatch[1]),
+        month: Number(dateMatch[2]),
+        day: Number(dateMatch[3]),
+        hour: Number(timeMatch[1]),
+        minute: Number(timeMatch[2]),
+    };
+}
+
+/**
+ * Procesa message.voice: Gemini clasifica y el webhook persiste en Notion o Calendar.
+ * @param {string} token
+ * @param {string|number} chatId
+ * @param {{ file_id?: string, file_size?: number, mime_type?: string, duration?: number }} voice
+ */
+async function handleTelegramVoiceNote(token, chatId, voice) {
+    const duration = Number(voice?.duration);
+    const guardedSize = Number(voice?.file_size);
+    if (
+        (Number.isFinite(duration) && duration > TELEGRAM_VOICE_MAX_DURATION_SEC) ||
+        (Number.isFinite(guardedSize) && guardedSize > TELEGRAM_VOICE_GUARD_MAX_BYTES)
+    ) {
+        await telegramSendMessage(token, chatId, TELEGRAM_VOICE_TOO_LONG_MSG, null, null);
+        return;
+    }
+
+    const fileId = String(voice?.file_id || "").trim();
+    if (!fileId) {
+        await telegramSendMessage(token, chatId, "⚠️ No pude leer esa nota de voz. Inténtalo de nuevo.");
+        return;
+    }
+    const fileSize = Number(voice?.file_size);
+    if (Number.isFinite(fileSize) && fileSize > TELEGRAM_VOICE_MAX_BYTES) {
+        await telegramSendMessage(
+            token,
+            chatId,
+            "⚠️ Esa nota de voz supera 20 MB. Telegram no permite descargarla; envía un audio más corto."
+        );
+        return;
+    }
+
+    await telegramSendMessage(token, chatId, "🎙️ Procesando tu nota de voz…", null, null);
+
+    const base64Audio = await downloadTelegramVoiceBase64(token, fileId);
+    const analysis = await analyzeTelegramVoiceNote({
+        base64Audio,
+        mimeType: String(voice?.mime_type || "audio/ogg").trim() || "audio/ogg",
+        nowBogotaIso: getNowBogotaIso(),
+    });
+
+    console.log("[voice] analysis", {
+        intent: analysis.intent,
+        area: analysis.area,
+        date: analysis.date,
+        startTime: analysis.startTime,
+        durationMinutes: analysis.durationMinutes,
+    });
+
+    if (analysis.intent === "calendar") {
+        const parts = parseVoiceCalendarParts(analysis.date, analysis.startTime);
+        if (parts) {
+            const created = await createGoogleCalendarMeetingEvent({
+                ...parts,
+                durationHours: analysis.durationMinutes / 60,
+                title: analysis.title,
+            });
+            if (!created.ok) {
+                await telegramSendMessage(token, chatId, created.error || "❌ No pude agendar la reunión.");
+                return;
+            }
+            const dateLabel = `${String(parts.month).padStart(2, "0")}/${String(parts.day).padStart(2, "0")}/${parts.year}`;
+            const timeLabel = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+            const safeTitle = escapeTelegramMarkdown(analysis.title);
+            const safeArea = escapeTelegramMarkdown(analysis.area || "Personales");
+            const safeTranscript = escapeTelegramMarkdown(analysis.transcript);
+            let msg =
+                `✅ Reunión agendada desde tu nota de voz mi rey!\n` +
+                `📅 *${safeTitle}*\n` +
+                `🏷 ${safeArea}\n` +
+                `🕐 ${dateLabel} ${timeLabel} (Bogotá) · ${analysis.durationMinutes} min`;
+            if (created.htmlLink) msg += `\n🔗 ${created.htmlLink}`;
+            if (safeTranscript) msg += `\n\n_"${safeTranscript}"_`;
+            await telegramSendMessage(token, chatId, msg);
+            return;
+        }
+    }
+
+    if (analysis.intent === "inbox") {
+        const content = analysis.transcript || analysis.title;
+        const result = await createNotionNotePage(analysis.title, content);
+        if (typeof result === "string" && result.startsWith("❌")) {
+            await telegramSendMessage(token, chatId, `${result} Tranqui mi rey lo ajustamos para antier!`);
+        } else {
+            const safeTitle = escapeTelegramMarkdown(analysis.title);
+            const safeArea = escapeTelegramMarkdown(analysis.area || "Personales");
+            const safeTranscript = escapeTelegramMarkdown(analysis.transcript);
+            let inboxMsg = `📝 Nota de voz guardada en inbox mi rey: *${safeTitle}*\n🏷 ${safeArea}`;
+            if (safeTranscript) inboxMsg += `\n🎙️ ${safeTranscript}`;
+            await telegramSendMessage(token, chatId, inboxMsg);
+        }
+        return;
+    }
+
+    const taskResult = await createNotionTaskPage({
+        Name: analysis.title,
+        Area: analysis.area || "Personales",
+        Fecha: analysis.date || "",
+    });
+    if (!taskResult || taskResult.ok === false) {
+        const taskReply = formatTaskSavedTelegramReply(taskResult);
+        await telegramSendMessage(token, chatId, taskReply.text, null, taskReply.parseMode);
+        return;
+    }
+    const safeTitle = escapeTelegramMarkdown(analysis.title);
+    const safeArea = escapeTelegramMarkdown(analysis.area || "Personales");
+    const safeTranscript = escapeTelegramMarkdown(analysis.transcript);
+    const dateYmd = escapeTelegramMarkdown(taskResult.dateYmd || analysis.date || "hoy");
+    let taskMsg =
+        `✅ Tarea creada desde tu nota de voz mi rey: *${safeTitle}*\n` +
+        `🏷 ${safeArea}\n` +
+        `📅 ${dateYmd}`;
+    if (safeTranscript) taskMsg += `\n🎙️ ${safeTranscript}`;
+    if (taskResult.url) taskMsg += `\n${taskResult.url}`;
+    await telegramSendMessage(token, chatId, taskMsg);
+}
+
 async function routeIntentWithGemini(userText) {
     const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
     if (!apiKey) {
@@ -1657,7 +1833,7 @@ module.exports = async function handler(req, res) {
         }
 
         if (message.voice) {
-            await telegramSendMessage(token, chatId, "🎙️ Solo proceso *texto*. Escribe tu mensaje o usa /help.");
+            await handleTelegramVoiceNote(token, chatId, message.voice);
             return res.status(200).send("OK");
         }
 
