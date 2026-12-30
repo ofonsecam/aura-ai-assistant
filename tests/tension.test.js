@@ -230,15 +230,17 @@ test("/help incluye el comando de tensión", async () => {
     );
 
     const send = apiCalls.find((c) => c.endpoint === "sendMessage");
-    assert.match(send.body.text, /Tensión/);
-    assert.match(send.body.text, /T\/ Oscar\|Yulis\|Yulieth/);
+    assert.match(send.body.text, /T\/ Oscar 126\/86/);
     assert.match(send.body.text, /his tension/i);
     assert.match(send.body.text, /top5 tension/i);
-    assert.match(send.body.text, /Aura AI v3\.1\.1/);
+    assert.match(send.body.text, /Aura AI — Menú Rápido/);
+    assert.match(send.body.text, /\/hoy/);
+    assert.match(send.body.text, /\/idea/);
     assert.match(send.body.text, /\/aseo/);
     assert.match(send.body.text, /\/movilidad/);
+    assert.match(send.body.text, /\/balance/);
     assert.doesNotMatch(send.body.text, /\/syncaseo/);
-    assert.equal(send.body.parse_mode, undefined);
+    assert.equal(send.body.parse_mode, "Markdown");
 });
 
 test("buildTensionNotionDatePayload usa reloj de pared America/Bogota y offset -05:00", () => {

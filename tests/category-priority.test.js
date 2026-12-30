@@ -238,20 +238,35 @@ test("/lm omite fecha bajo tarea; /lv la conserva", () => {
     assert.match(lv.text, /1\. 🧸 Martin - Vencer\n📅 \*/);
 });
 
-test("helpMessage reporta v3.1.1", () => {
-    assert.match(webhook.helpMessage, /Aura AI v3\.1\.1/);
-    assert.match(webhook.helpMessage, /\/gasto \[Monto\] \[Descripción\]/);
+test("helpMessage lista el menú rápido y los comandos activos", () => {
+    assert.match(webhook.helpMessage, /Aura AI — Menú Rápido/);
+    assert.match(webhook.helpMessage, /\/hoy/);
+    assert.match(webhook.helpMessage, /\/idea/);
+    assert.match(webhook.helpMessage, /\/ld/);
+    assert.match(webhook.helpMessage, /\/lm/);
+    assert.match(webhook.helpMessage, /\/lv/);
+    assert.match(webhook.helpMessage, /\/syncminutas/);
+    assert.match(webhook.helpMessage, /\/gasto/);
     assert.match(webhook.helpMessage, /\/balance/);
-    assert.match(webhook.helpMessage, /Ej: \/gasto 18000 almuerzo/);
-    assert.match(webhook.helpMessage, /Oscar\|Yulis\|Yulieth/);
-    assert.match(webhook.helpMessage, /top5 tension/i);
-    assert.match(webhook.helpMessage, /his tension/i);
-    assert.match(webhook.helpMessage, /Organizaci[oó]n y Tipo/i);
     assert.match(webhook.helpMessage, /\/detalle/);
-    assert.doesNotMatch(webhook.helpMessage, /DB_Workout_Tracker/);
-    assert.doesNotMatch(webhook.helpMessage, /Salto de cuerda/);
     assert.match(webhook.helpMessage, /\/aseo/);
     assert.match(webhook.helpMessage, /\/movilidad/);
-    assert.match(webhook.helpMessage, /Notas de voz/);
+    assert.match(webhook.helpMessage, /Nota de voz/);
+    assert.match(webhook.helpMessage, /top5 tension/i);
+    assert.match(webhook.helpMessage, /his tension/i);
+    assert.doesNotMatch(webhook.helpMessage, /DB_Workout_Tracker/);
+    assert.doesNotMatch(webhook.helpMessage, /Salto de cuerda/);
     assert.doesNotMatch(webhook.helpMessage, /\/syncaseo/);
+    assert.deepEqual(
+        webhook.TELEGRAM_BOT_COMMANDS.find((item) => item.command === "balance"),
+        { command: "balance", description: "Resumen de gastos del periodo actual" }
+    );
+    assert.equal(
+        webhook.TELEGRAM_BOT_COMMANDS.some((item) => item.command === "hoy"),
+        true
+    );
+    assert.equal(
+        webhook.TELEGRAM_BOT_COMMANDS.some((item) => item.command === "idea"),
+        true
+    );
 });

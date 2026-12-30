@@ -58,6 +58,7 @@ const {
 } = require("../src/modules/mobility/mobilityNotion");
 const { tryHandleGastoMessage, LEGACY_DOLLAR_DEPRECATED_MSG } = require("../lib/expenseFilter");
 const { getActivePeriodBalance, formatBalanceTelegramMessage } = require("../lib/expenseBalance");
+const { getTodayOverview, formatTodayOverviewMessage } = require("../lib/todaySummary");
 const { generarIdeaDetalle, analyzeTelegramVoiceNote } = require("../lib/geminiService");
 
 function getBogotaReferenceTimeMmDdYy() {
@@ -90,65 +91,42 @@ Reglas de fecha:
 - Si no puedes inferir una fecha confiable, deja "Fecha" en "" y conserva la tarea en "Name".`;
 }
 
-/** Cuerpo /help en texto plano (sin parse_mode: los `<>` rompen HTML de Telegram). */
+/** Menú corto de /help y /start. Markdown; telegramSendMessage reintenta en texto plano. */
 const helpMessage = `
-__________________________________________________________________
-📖 Manual de Aura AI v3.1.1
+✨ *Aura AI — Menú Rápido*
 
-🛠 Gestión de Tareas
+📅 *Día a día*
+• /hoy — Agenda de Calendar + tareas prioritarias de hoy
+• /ld — Lista completa de pendientes con botones
+• /lm — Tareas para mañana
+• /lv — Tareas vencidas
+• /syncminutas — Importar pendientes de minutas
 
-Área/ ver → Filtra pendientes
+⚡ *Captura rápida*
+• 🎤 *Nota de voz* — Crea tareas, citas o ideas hablando (máx. 90 s)
+• /idea <texto> — Guarda una idea o enlace en Inbox
+• *Área/ tarea* — Crea tarea directa (ej. \`Martin/ Comprar pañales\`)
+• *Área/ ver* — Filtra pendientes de un área
+• nota/ texto — Guarda una nota en Inbox
 
-/ld → Ver tareas del día (hoy)
-/lm → Ver tareas de mañana
-/lv → Ver tareas vencidas
+🏠 *Rutinas y hogar*
+• /h — Hábitos del día
+• /aseo — Tareas de limpieza de hoy
+• /movilidad — Rutina de movilidad activa
 
-⛪️ Iglesia
+💰 *Finanzas y pareja*
+• /gasto — Registrar gasto (o envía foto de factura)
+• /balance — Resumen de gastos del periodo actual
+• /detalle — Idea rápida de detalle para Yulian
 
-Iglesia/ tarea → Área Iglesia. Palabras (entrevista, primaria, templo…) rellenan Organización y Tipo si calzan.
-/syncminutas → Tareas pendientes de reuniones grabadas.
-
-🧹 Aseo diario
-
-/aseo → Tareas de limpieza correspondientes al día de hoy
-
-🏋️‍♂️ Movilidad
-
-/movilidad → Rutina de movilidad activa con instrucciones
-
-📝 Notas y Hábitos
-
-/Nota [Nota/Texto] → Envía a Inbox
-/h → Hábitos pendientes de hoy (botones para marcar)
-
-💕 Detalle para Yulian
-
-/detalle → Idea de un detalle romántico, rápido y de bajo costo (también llega los jueves)
-
-📅 Google Calendar
-
-meeting/ MM DD YYYY HH:MM [DURACION] TITULO → Crea evento. 
-Ej: meeting/ 05 30 2026 14:30 1.5 Entrevista con ***
-
-🎙️ Notas de voz
-
-Envía un audio y Aura lo clasifica como tarea, reunión o nota de inbox.
-
-💰 Finanzas · Control Fiscal DIAN
-
-/balance → Resumen de gastos del periodo activo
-/gasto [Monto] [Descripción] → Registra en DB_Gastos_Maestros, lo liga al periodo "Current" de DB_Periodos y aplica el Filtro de Viabilidad:
-  • Menos de 50.000 sin soporte → Categoría 2 - Informal Menor · Gasto Personal
-  • 50.000 o más sin soporte → Categoría 3 - Informal Mayor · Pendiente Documento Soporte
-  • Con foto o PDF adjunto → sube la factura a Google Drive y guarda el link en "Soporte Drive"
-Ej: /gasto 18000 almuerzo corrientazo
-Ej: /gasto 120.000 mercado D1
-Ej: 📎 Foto de la factura con pie de foto: /gasto 250000 llantas carro
-
-🩺 Tensión: T/ Oscar|Yulis|Yulieth 120/80 → Registra la toma de tensión en DB_Tension (etiquetas exactas)
-🩺 Historial 21 días: his tension Oscar | hist tension Yulis | tensión de Yulieth
-🩺 Top 5: top5 tension Oscar | top 5 tension de Yulis
-__________________________________________________________________`;
+📌 *Más*
+• meeting/ MM DD YYYY HH:MM — Agenda una cita
+• T/ Oscar 126/86 — Registra tensión
+• his tension Oscar — Historial de 21 días
+• top5 tension Oscar — Top 5 tomas
+• + Tarea — Crea una tarea rápida
+• /start — Activa el bot y registra comandos
+• /help — Este menú`;
 
 const MINUTAS_READY_PROP = "Listo para tareas";
 const MINUTAS_PROCESSED_PROP = "Procesada por Aura";
@@ -163,18 +141,20 @@ function getMinutasDatabaseIdOrThrow() {
 }
 
 const TELEGRAM_BOT_COMMANDS = [
-    { command: "help", description: "Manual de comandos de Aura" },
+    { command: "help", description: "Menú rápido de Aura" },
     { command: "start", description: "Iniciar el bot" },
-    { command: "ld", description: "Ver tareas de hoy" },
-    { command: "lm", description: "Ver tareas de mañana" },
-    { command: "lv", description: "Ver tareas vencidas" },
+    { command: "hoy", description: "Agenda de Calendar y pendientes de hoy" },
+    { command: "ld", description: "Lista completa de pendientes de hoy" },
+    { command: "lm", description: "Tareas de mañana" },
+    { command: "lv", description: "Tareas vencidas" },
+    { command: "idea", description: "Guardar una idea o enlace en Inbox" },
     { command: "h", description: "Hábitos pendientes de hoy" },
     { command: "aseo", description: "Tareas de limpieza del día" },
     { command: "movilidad", description: "Rutina de movilidad activa" },
-    { command: "syncminutas", description: "Sincronizar tareas desde minutas de reuniones" },
-    { command: "gasto", description: "Registrar gasto fiscal: /gasto monto descripción" },
-    { command: "balance", description: "Resumen de gastos del periodo activo" },
-    { command: "detalle", description: "Idea de un detalle rápido para Yulian" },
+    { command: "syncminutas", description: "Importar pendientes de minutas" },
+    { command: "gasto", description: "Registrar gasto fiscal" },
+    { command: "balance", description: "Resumen de gastos del periodo actual" },
+    { command: "detalle", description: "Idea rápida de detalle para Yulian" },
 ];
 
 const MANAGE_TASK_RESCHEDULE_PROMPT = "¿que paso que paso mijo? y para cuándo mi rey?";
@@ -1039,6 +1019,55 @@ function isTelegramSlashCommand(text, command) {
 }
 
 /**
+ * Extrae el argumento de `/idea` o `/idea@Bot`.
+ * @param {string} text
+ * @returns {string|null} null si no es el comando; "" si viene vacío.
+ */
+function parseIdeaCommand(text) {
+    const match = String(text || "").trim().match(/^\/idea(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+    if (!match) return null;
+    return String(match[1] || "").trim();
+}
+
+/**
+ * Título corto: primera línea, máximo 70 caracteres sin cortar a mitad de palabra.
+ * @param {string} content
+ * @returns {string}
+ */
+function buildIdeaTitle(content) {
+    const firstLine = String(content || "").split("\n")[0].trim();
+    const source = firstLine || String(content || "").trim() || "Idea";
+    if (source.length <= 70) return source;
+    const sliced = source.slice(0, 70);
+    const lastSpace = sliced.lastIndexOf(" ");
+    return (lastSpace >= 40 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
+async function handleHoyCommand(token, chatId) {
+    const overview = await getTodayOverview();
+    const text = formatTodayOverviewMessage(overview);
+    await telegramSendMessage(token, chatId, text);
+}
+
+async function handleIdeaCommand(token, chatId, content) {
+    if (!content) {
+        await telegramSendMessage(token, chatId, "💡 Uso: /idea <tu idea, nota o enlace>", null, null);
+        return;
+    }
+    const title = buildIdeaTitle(content);
+    const result = await createNotionNotePage(title, content);
+    if (typeof result === "string" && result.startsWith("❌")) {
+        await telegramSendMessage(token, chatId, `${result} Tranqui mi rey, lo ajustamos ya mismo!`);
+        return;
+    }
+    const safeTitle = escapeTelegramMarkdown(title);
+    const url = typeof result?.url === "string" ? result.url.trim() : "";
+    let reply = `💡 Idea guardada en Inbox: *${safeTitle}*`;
+    if (url) reply += `\n${url}`;
+    await telegramSendMessage(token, chatId, reply);
+}
+
+/**
  * Intercepta t/ / T/ y responde siempre (texto plano, sin parse_mode).
  * @returns {Promise<boolean>}
  */
@@ -1758,13 +1787,13 @@ module.exports = async function handler(req, res) {
         if (isTelegramSlashCommand(text, "help")) {
             console.log("[help] sending manual");
             try {
-                await telegramSendMessage(token, chatId, helpMessage.trim(), null, null);
+                await telegramSendMessage(token, chatId, helpMessage.trim());
             } catch (helpErr) {
                 console.error("[help] exception", helpErr);
                 await telegramSendMessage(
                     token,
                     chatId,
-                    "⚠️ No pude enviar el manual mi socio mala mia. Revise ASAP los logs de Vercel.",
+                    "⚠️ No pude enviar el menú. Revisa los logs de Vercel.",
                     null,
                     null
                 );
@@ -1851,17 +1880,13 @@ module.exports = async function handler(req, res) {
 
         if (isTelegramSlashCommand(text, "start")) {
             await registerTelegramBotCommands(token);
-            await telegramSendMessage(
-                token,
-                chatId,
-                "🚀 Aura AI Online mi papacho. Usa `Área/ tarea`, `Matrimonio/ tarea`, `nota/`, `/h` (hábitos), `/aseo`, `/movilidad` o `/lm` (mañana). /help para el manual!"
-            );
+            await telegramSendMessage(token, chatId, helpMessage.trim());
             return res.status(200).send("OK");
         }
 
         if (isTelegramSlashCommand(text, "help")) {
             console.log("[help] sending manual (fallback)");
-            await telegramSendMessage(token, chatId, helpMessage.trim(), null, null);
+            await telegramSendMessage(token, chatId, helpMessage.trim());
             return res.status(200).send("OK");
         }
 
@@ -1915,6 +1940,15 @@ module.exports = async function handler(req, res) {
                 const balance = await getActivePeriodBalance();
                 const balanceMsg = formatBalanceTelegramMessage(balance);
                 await telegramSendMessage(token, chatId, balanceMsg);
+                return res.status(200).send("OK");
+            }
+            if (isTelegramSlashCommand(text, "hoy")) {
+                await handleHoyCommand(token, chatId);
+                return res.status(200).send("OK");
+            }
+            const ideaContent = parseIdeaCommand(text);
+            if (ideaContent !== null) {
+                await handleIdeaCommand(token, chatId, ideaContent);
                 return res.status(200).send("OK");
             }
             await telegramSendMessage(token, chatId, "❓ Comando no reconocido mijo. Pille echele gafa y use /help");
@@ -2036,4 +2070,5 @@ module.exports.buildListCommandKeyboard = buildListCommandKeyboard;
 module.exports.COMMAND_TASKS_PAGE_SIZE = COMMAND_TASKS_PAGE_SIZE;
 module.exports.clampTaskListPage = clampTaskListPage;
 module.exports.helpMessage = helpMessage;
+module.exports.TELEGRAM_BOT_COMMANDS = TELEGRAM_BOT_COMMANDS;
 module.exports.buildSystemInstruction = buildSystemInstruction;

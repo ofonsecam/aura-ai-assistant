@@ -32,7 +32,9 @@ Endpoints legacy eliminados: `api/notion.js`, `api/process-voice.js`, `api/cron-
 
 | Comando | Uso |
 |--------|-----|
-| `/help` | Manual de comandos. |
+| `/help` | Menú rápido de comandos. |
+| `/hoy` | Agenda de Calendar y pendientes de hoy. |
+| `/idea` | Guardar una idea o enlace en Inbox. |
 | `/ld` `/lm` `/lv` | Tareas de hoy, mañana o vencidas. |
 | `/h` | Hábitos pendientes del día. |
 | `/aseo` | Limpieza del día. |
