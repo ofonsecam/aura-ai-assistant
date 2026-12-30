@@ -57,6 +57,7 @@ const {
     formatMobilityRoutineMessage,
 } = require("../src/modules/mobility/mobilityNotion");
 const { tryHandleGastoMessage, LEGACY_DOLLAR_DEPRECATED_MSG } = require("../lib/expenseFilter");
+const { getActivePeriodBalance, formatBalanceTelegramMessage } = require("../lib/expenseBalance");
 const { generarIdeaDetalle, analyzeTelegramVoiceNote } = require("../lib/geminiService");
 
 function getBogotaReferenceTimeMmDdYy() {
@@ -135,6 +136,7 @@ Envía un audio y Aura lo clasifica como tarea, reunión o nota de inbox.
 
 💰 Finanzas · Control Fiscal DIAN
 
+/balance → Resumen de gastos del periodo activo
 /gasto [Monto] [Descripción] → Registra en DB_Gastos_Maestros, lo liga al periodo "Current" de DB_Periodos y aplica el Filtro de Viabilidad:
   • Menos de 50.000 sin soporte → Categoría 2 - Informal Menor · Gasto Personal
   • 50.000 o más sin soporte → Categoría 3 - Informal Mayor · Pendiente Documento Soporte
@@ -171,6 +173,7 @@ const TELEGRAM_BOT_COMMANDS = [
     { command: "movilidad", description: "Rutina de movilidad activa" },
     { command: "syncminutas", description: "Sincronizar tareas desde minutas de reuniones" },
     { command: "gasto", description: "Registrar gasto fiscal: /gasto monto descripción" },
+    { command: "balance", description: "Resumen de gastos del periodo activo" },
     { command: "detalle", description: "Idea de un detalle rápido para Yulian" },
 ];
 
@@ -1906,6 +1909,12 @@ module.exports = async function handler(req, res) {
             }
             if (isTelegramSlashCommand(text, "syncminutas")) {
                 await handleSyncMinutasCommand(token, chatId);
+                return res.status(200).send("OK");
+            }
+            if (isTelegramSlashCommand(text, "balance")) {
+                const balance = await getActivePeriodBalance();
+                const balanceMsg = formatBalanceTelegramMessage(balance);
+                await telegramSendMessage(token, chatId, balanceMsg);
                 return res.status(200).send("OK");
             }
             await telegramSendMessage(token, chatId, "❓ Comando no reconocido mijo. Pille echele gafa y use /help");

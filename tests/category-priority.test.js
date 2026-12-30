@@ -241,6 +241,7 @@ test("/lm omite fecha bajo tarea; /lv la conserva", () => {
 test("helpMessage reporta v3.1.1", () => {
     assert.match(webhook.helpMessage, /Aura AI v3\.1\.1/);
     assert.match(webhook.helpMessage, /\/gasto \[Monto\] \[Descripción\]/);
+    assert.match(webhook.helpMessage, /\/balance/);
     assert.match(webhook.helpMessage, /Ej: \/gasto 18000 almuerzo/);
     assert.match(webhook.helpMessage, /Oscar\|Yulis\|Yulieth/);
     assert.match(webhook.helpMessage, /top5 tension/i);

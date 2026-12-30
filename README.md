@@ -39,6 +39,7 @@ Endpoints legacy eliminados: `api/notion.js`, `api/process-voice.js`, `api/cron-
 | `/movilidad` | Rutina de movilidad activa. |
 | `/syncminutas` | Tareas desde minutas listas en Notion. |
 | `/gasto` | Registrar gasto fiscal. |
+| `/balance` | Resumen de gastos del periodo activo. |
 | `/detalle` | Idea de detalle para Yulian. |
 | `T/` | Registrar tensión (`T/ Oscar 126/86`). |
 | Nota de voz | Audio de Telegram → tarea, reunión o inbox. |
